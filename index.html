@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>District Wear — Painel</title>
+<meta name="description" content="Painel de estoque, vendas e caixa da District Wear">
+<meta name="theme-color" content="#0b0f0a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="District Wear">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- ===== LOGIN ===== -->
+<section id="login-screen" class="login-screen" hidden>
+  <div class="login-card">
+    <div class="brand brand-big"><span class="brand-mark">DW</span><div><h1>District Wear</h1><p>Estoque, vendas e caixa</p></div></div>
+    <div id="config-warning" class="alert alert-error" hidden>
+      <strong>Configuração pendente.</strong>
+      <p>O arquivo <code>config.js</code> ainda não foi preenchido com a URL e a chave anon do Supabase. Preencha e recarregue a página para entrar.</p>
+    </div>
+    <form id="login-form" novalidate>
+      <label>E-mail
+        <input id="login-email" type="email" autocomplete="username" inputmode="email" placeholder="seu@email.com" required>
+      </label>
+      <label>Senha
+        <input id="login-password" type="password" autocomplete="current-password" placeholder="Sua senha" required>
+      </label>
+      <p id="login-error" class="form-error" role="alert" hidden></p>
+      <button id="login-btn" class="btn btn-primary btn-block" type="submit">Entrar</button>
+    </form>
+    <p class="muted small">Acesso restrito aos usuários cadastrados da loja. A sessão fica salva neste aparelho.</p>
+  </div>
+</section>
+
+<!-- ===== APP ===== -->
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">DW</span><div><strong>District Wear</strong><span id="user-email" class="muted small"></span></div></div>
+    <div class="topbar-actions">
+      <button id="btn-refresh" class="btn btn-ghost" type="button" title="Atualizar dados">↻ Atualizar</button>
+      <button id="btn-logout" class="btn btn-ghost" type="button">Sair</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- DASHBOARD -->
+    <section class="view" id="view-dashboard">
+      <h2>Resumo</h2>
+      <div class="cards" id="dash-cards"></div>
+      <div class="panel">
+        <h3>Vendas — últimos 14 dias</h3>
+        <div id="dash-chart" class="chart" aria-label="Gráfico de barras das vendas dos últimos 14 dias"></div>
+      </div>
+      <div class="panel">
+        <h3>⚠ Estoque baixo</h3>
+        <div id="dash-low-stock"></div>
+      </div>
+      <div class="panel">
+        <h3>Últimas vendas</h3>
+        <div id="dash-recent-sales"></div>
+      </div>
+    </section>
+
+    <!-- ESTOQUE -->
+    <section class="view" id="view-estoque" hidden>
+      <div class="view-head"><h2>Estoque</h2><button class="btn btn-primary" id="btn-new-product" type="button">+ Nova peça</button></div>
+      <input id="stock-search" class="search" type="search" placeholder="Buscar por nome, categoria, cor ou tamanho…" autocomplete="off">
+      <p class="muted small" id="stock-summary"></p>
+      <div id="stock-list" class="list"></div>
+    </section>
+
+    <!-- CATÁLOGO -->
+    <section class="view" id="view-catalogo" hidden>
+      <div class="view-head"><h2>Catálogo</h2><button class="btn btn-primary" id="btn-copy-catalog" type="button">Copiar catálogo (texto)</button></div>
+      <div class="filters">
+        <input id="catalog-search" class="search" type="search" placeholder="Buscar peça…" autocomplete="off">
+        <select id="catalog-category" aria-label="Filtrar por categoria"><option value="">Todas as categorias</option></select>
+        <label class="check"><input type="checkbox" id="catalog-only-available"> Só disponíveis</label>
+      </div>
+      <div id="catalog-grid" class="catalog-grid"></div>
+      <div class="panel">
+        <h3>Histórico de vendas</h3>
+        <div id="sales-history" class="list"></div>
+      </div>
+    </section>
+
+    <!-- VENDER -->
+    <section class="view" id="view-vender" hidden>
+      <h2>Registrar venda</h2>
+      <form id="sale-form" class="panel form" novalidate>
+        <label>Peça *
+          <select id="sale-product" required></select>
+        </label>
+        <div class="row">
+          <label>Quantidade *
+            <input id="sale-qty" type="number" min="1" step="1" inputmode="numeric" value="1" required>
+          </label>
+          <label>Preço unitário (R$)
+            <input id="sale-unit-price" data-money inputmode="numeric" placeholder="R$ 0,00">
+          </label>
+        </div>
+        <div class="row">
+          <label>Cliente cadastrado
+            <select id="sale-customer"><option value="">— nenhum —</option></select>
+          </label>
+          <label>Ou nome do cliente
+            <input id="sale-customer-name" type="text" placeholder="Nome livre (opcional)" autocomplete="off">
+          </label>
+        </div>
+        <div class="row">
+          <label>Desconto
+            <span class="discount-wrap">
+              <select id="sale-discount-mode" aria-label="Tipo de desconto">
+                <option value="reais">R$</option>
+                <option value="percent">%</option>
+              </select>
+              <input id="sale-discount" inputmode="decimal" placeholder="0">
+            </span>
+          </label>
+          <label>Forma de pagamento *
+            <select id="sale-payment">
+              <option value="pix">Pix</option>
+              <option value="especie">Espécie (dinheiro)</option>
+              <option value="credito">Crédito</option>
+              <option value="fiado">Fiado</option>
+            </select>
+          </label>
+        </div>
+        <div class="row" id="sale-cash-fields" hidden>
+          <label>Valor recebido (R$)
+            <input id="sale-received" data-money inputmode="numeric" placeholder="R$ 0,00">
+          </label>
+          <div class="calc-box" id="sale-change-box">Troco: <strong id="sale-change">R$ 0,00</strong></div>
+        </div>
+        <div class="row" id="sale-credit-fields" hidden>
+          <label>Parcelas
+            <select id="sale-installments">
+              <option value="1">1x</option><option value="2">2x</option><option value="3">3x</option>
+              <option value="4">4x</option><option value="5">5x</option><option value="6">6x</option>
+              <option value="8">8x</option><option value="10">10x</option><option value="12">12x</option>
+            </select>
+          </label>
+          <div class="calc-box">Valor por parcela: <strong id="sale-installment-value">R$ 0,00</strong></div>
+        </div>
+        <p class="alert alert-warn" id="sale-fiado-note" hidden>Fiado fica como <strong>a receber</strong> e exige um cliente (cadastrado ou nome preenchido).</p>
+        <div class="sale-summary" id="sale-summary"></div>
+        <p id="sale-error" class="form-error" role="alert" hidden></p>
+        <button class="btn btn-primary btn-block" id="sale-submit" type="submit">Confirmar venda</button>
+      </form>
+    </section>
+
+    <!-- CAIXA -->
+    <section class="view" id="view-caixa" hidden>
+      <h2>Caixa</h2>
+      <div class="cards" id="cash-cards"></div>
+      <div class="panel">
+        <h3>Recebido no mês por forma de pagamento</h3>
+        <div id="cash-by-method"></div>
+      </div>
+      <div class="panel">
+        <div class="view-head"><h3>Despesas e contas</h3><button class="btn btn-primary" id="btn-new-expense" type="button">+ Nova despesa</button></div>
+        <div id="expense-list" class="list"></div>
+      </div>
+      <div class="panel">
+        <div class="view-head"><h3>Entradas e saídas avulsas</h3><button class="btn btn-primary" id="btn-new-movement" type="button">+ Lançamento</button></div>
+        <div id="movement-list" class="list"></div>
+      </div>
+    </section>
+
+    <!-- CLIENTES -->
+    <section class="view" id="view-clientes" hidden>
+      <div class="view-head"><h2>Clientes</h2><button class="btn btn-primary" id="btn-new-customer" type="button">+ Novo cliente</button></div>
+      <input id="customer-search" class="search" type="search" placeholder="Buscar cliente…" autocomplete="off">
+      <div id="customer-list" class="list"></div>
+      <div class="panel">
+        <h3>Fiados a receber</h3>
+        <div id="fiado-list" class="list"></div>
+      </div>
+      <div class="panel">
+        <div class="view-head"><h3>Encomendas</h3><button class="btn btn-primary" id="btn-new-order" type="button">+ Nova encomenda</button></div>
+        <div id="order-list" class="list"></div>
+      </div>
+    </section>
+
+    <!-- BACKUP -->
+    <section class="view" id="view-backup" hidden>
+      <h2>Backup</h2>
+      <div class="panel form">
+        <h3>Exportar</h3>
+        <p class="muted">Baixa um arquivo JSON com todas as tabelas (peças, clientes, vendas, despesas, caixa e encomendas). Guarde em local seguro.</p>
+        <button class="btn btn-primary" id="btn-export" type="button">Baixar backup JSON</button>
+      </div>
+      <div class="panel form">
+        <h3>Importar</h3>
+        <p class="muted">Insere os registros de um backup JSON. Registros com o mesmo ID são atualizados (upsert); os demais são adicionados. Nada é apagado. Você confirma antes de importar.</p>
+        <label class="btn btn-ghost file-label">Escolher arquivo JSON
+          <input id="import-file" type="file" accept="application/json,.json" hidden>
+        </label>
+        <p id="import-status" class="muted small"></p>
+      </div>
+      <div class="panel">
+        <h3>Instalar na tela inicial (iPhone)</h3>
+        <p class="muted">No Safari, toque em <strong>Compartilhar</strong> → <strong>Adicionar à Tela de Início</strong>. O painel abre como app, em tela cheia.</p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="Navegação principal">
+    <button type="button" data-view="dashboard" class="active"><span>▦</span>Resumo</button>
+    <button type="button" data-view="estoque"><span>👕</span>Estoque</button>
+    <button type="button" data-view="catalogo"><span>🖼</span>Catálogo</button>
+    <button type="button" data-view="vender"><span>🛒</span>Vender</button>
+    <button type="button" data-view="caixa"><span>💰</span>Caixa</button>
+    <button type="button" data-view="clientes"><span>👥</span>Clientes</button>
+    <button type="button" data-view="backup"><span>⛨</span>Backup</button>
+  </nav>
+</div>
+
+<!-- ===== MODAL: PEÇA ===== -->
+<div class="modal-backdrop" id="product-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="product-modal-title">
+    <div class="modal-head"><h3 id="product-modal-title">Nova peça</h3><button class="btn btn-ghost" type="button" data-close="product-modal">✕</button></div>
+    <form id="product-form" class="form" novalidate>
+      <input type="hidden" id="product-id">
+      <label>Nome da peça *
+        <input id="product-name" type="text" placeholder="Ex.: Camiseta oversized preta" autocomplete="off" required>
+      </label>
+      <label>Categoria
+        <input id="product-category" type="text" placeholder="Ex.: Camisetas" autocomplete="off">
+      </label>
+      <div class="chips" id="category-chips"></div>
+      <div class="row">
+        <label>Tamanho
+          <input id="product-size" type="text" placeholder="Ex.: M" autocomplete="off">
+        </label>
+        <label>Cor
+          <input id="product-color" type="text" placeholder="Ex.: Preto" autocomplete="off">
+        </label>
+      </div>
+      <div class="chips" id="size-chips"></div>
+      <div class="chips" id="color-chips"></div>
+      <div class="row">
+        <label>Custo (R$) *
+          <input id="product-cost" data-money inputmode="numeric" placeholder="R$ 0,00" required>
+        </label>
+        <label>Preço de venda (R$) *
+          <input id="product-price" data-money inputmode="numeric" placeholder="R$ 0,00" required>
+        </label>
+      </div>
+      <p class="calc-box" id="product-margin">Lucro por peça: <strong>—</strong></p>
+      <p class="alert alert-warn" id="product-price-warn" hidden>⚠ O preço de venda está <strong>abaixo do custo</strong>. Confira antes de salvar.</p>
+      <div class="row">
+        <label>Estoque *
+          <input id="product-stock" type="number" min="0" step="1" inputmode="numeric" value="1" required>
+        </label>
+        <label>Estoque mínimo (alerta)
+          <input id="product-min-stock" type="number" min="0" step="1" inputmode="numeric" value="2">
+        </label>
+      </div>
+
+      <fieldset class="photo-box">
+        <legend>Foto da peça</legend>
+        <img id="product-photo-preview" class="photo-preview" alt="Prévia da foto da peça" hidden>
+        <p class="muted small" id="product-photo-empty">Sem foto por enquanto. Você pode escolher da galeria, tirar na hora, colar ou usar um link.</p>
+        <div class="photo-actions">
+          <label class="btn btn-ghost file-label">🖼 Galeria
+            <input id="product-photo-gallery" type="file" accept="image/*" hidden>
+          </label>
+          <label class="btn btn-ghost file-label">📷 Tirar foto
+            <input id="product-photo-camera" type="file" accept="image/*" capture="environment" hidden>
+          </label>
+          <button class="btn btn-ghost" id="btn-paste-photo" type="button">📋 Colar imagem</button>
+          <button class="btn btn-ghost btn-danger-ghost" id="btn-remove-photo" type="button" hidden>Remover foto</button>
+        </div>
+        <div class="row photo-url-row">
+          <label>Ou link da imagem
+            <input id="product-photo-url" type="url" inputmode="url" placeholder="https://…" autocomplete="off">
+          </label>
+          <button class="btn btn-ghost" id="btn-photo-from-url" type="button">Usar link</button>
+        </div>
+        <p class="muted small">Dica: também dá para colar a imagem direto aqui (Ctrl+V / colar) com esta janela aberta.</p>
+        <p id="product-photo-status" class="muted small" role="status"></p>
+      </fieldset>
+
+      <p id="product-error" class="form-error" role="alert" hidden></p>
+      <button class="btn btn-primary btn-block" id="product-submit" type="submit">Salvar peça</button>
+    </form>
+  </div>
+</div>
+
+<!-- ===== MODAL: DESPESA ===== -->
+<div class="modal-backdrop" id="expense-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head"><h3 id="expense-modal-title">Nova despesa</h3><button class="btn btn-ghost" type="button" data-close="expense-modal">✕</button></div>
+    <form id="expense-form" class="form" novalidate>
+      <input type="hidden" id="expense-id">
+      <label>Descrição *<input id="expense-description" type="text" placeholder="Ex.: Aluguel, fornecedor, frete…" autocomplete="off" required></label>
+      <div class="row">
+        <label>Categoria<input id="expense-category" type="text" placeholder="Ex.: Fornecedor" autocomplete="off"></label>
+        <label>Fornecedor<input id="expense-supplier" type="text" placeholder="Nome do fornecedor" autocomplete="off"></label>
+      </div>
+      <div class="chips" id="expense-category-chips"></div>
+      <div class="row">
+        <label>Valor (R$) *<input id="expense-amount" data-money inputmode="numeric" placeholder="R$ 0,00" required></label>
+        <label>Vencimento<input id="expense-due" type="date"></label>
+      </div>
+      <label class="check"><input type="checkbox" id="expense-paid"> Já está paga</label>
+      <label id="expense-paid-at-wrap" hidden>Data do pagamento<input id="expense-paid-at" type="date"></label>
+      <p id="expense-error" class="form-error" role="alert" hidden></p>
+      <button class="btn btn-primary btn-block" id="expense-submit" type="submit">Salvar despesa</button>
+    </form>
+  </div>
+</div>
+
+<!-- ===== MODAL: MOVIMENTO DE CAIXA ===== -->
+<div class="modal-backdrop" id="movement-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head"><h3 id="movement-modal-title">Novo lançamento</h3><button class="btn btn-ghost" type="button" data-close="movement-modal">✕</button></div>
+    <form id="movement-form" class="form" novalidate>
+      <input type="hidden" id="movement-id">
+      <label>Tipo
+        <select id="movement-kind"><option value="entrada">Entrada</option><option value="saida">Saída</option></select>
+      </label>
+      <label>Descrição *<input id="movement-description" type="text" placeholder="Ex.: Aporte, retirada, troco inicial…" autocomplete="off" required></label>
+      <label>Valor (R$) *<input id="movement-amount" data-money inputmode="numeric" placeholder="R$ 0,00" required></label>
+      <p id="movement-error" class="form-error" role="alert" hidden></p>
+      <button class="btn btn-primary btn-block" id="movement-submit" type="submit">Salvar lançamento</button>
+    </form>
+  </div>
+</div>
+
+<!-- ===== MODAL: CLIENTE ===== -->
+<div class="modal-backdrop" id="customer-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head"><h3 id="customer-modal-title">Novo cliente</h3><button class="btn btn-ghost" type="button" data-close="customer-modal">✕</button></div>
+    <form id="customer-form" class="form" novalidate>
+      <input type="hidden" id="customer-id">
+      <label>Nome *<input id="customer-name" type="text" placeholder="Nome do cliente" autocomplete="off" required></label>
+      <label>Contato (WhatsApp / Instagram)<input id="customer-contact" type="text" placeholder="Ex.: (82) 99999-9999 ou @usuario" autocomplete="off"></label>
+      <label>Observações<textarea id="customer-notes" rows="3" placeholder="Tamanhos que usa, preferências…"></textarea></label>
+      <p id="customer-error" class="form-error" role="alert" hidden></p>
+      <button class="btn btn-primary btn-block" id="customer-submit" type="submit">Salvar cliente</button>
+    </form>
+  </div>
+</div>
+
+<!-- ===== MODAL: ENCOMENDA ===== -->
+<div class="modal-backdrop" id="order-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal-head"><h3 id="order-modal-title">Nova encomenda</h3><button class="btn btn-ghost" type="button" data-close="order-modal">✕</button></div>
+    <form id="order-form" class="form" novalidate>
+      <input type="hidden" id="order-id">
+      <label>Cliente *<input id="order-customer" type="text" placeholder="Nome do cliente" autocomplete="off" required></label>
+      <label>Descrição *<input id="order-description" type="text" placeholder="Ex.: Moletom preto GG" autocomplete="off" required></label>
+      <div class="row">
+        <label>Valor total (R$) *<input id="order-total" data-money inputmode="numeric" placeholder="R$ 0,00" required></label>
+        <label>Sinal pago (R$)<input id="order-deposit" data-money inputmode="numeric" placeholder="R$ 0,00"></label>
+      </div>
+      <p class="calc-box" id="order-remaining">Falta receber: <strong>—</strong></p>
+      <div class="row">
+        <label>Prazo<input id="order-due" type="date"></label>
+        <label>Status
+          <select id="order-status">
+            <option value="pendente">Pendente</option>
+            <option value="entregue">Entregue</option>
+            <option value="cancelada">Cancelada</option>
+          </select>
+        </label>
+      </div>
+      <p id="order-error" class="form-error" role="alert" hidden></p>
+      <button class="btn btn-primary btn-block" id="order-submit" type="submit">Salvar encomenda</button>
+    </form>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<div id="loading" class="loading" hidden><div class="spinner"></div><p>Carregando…</p></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

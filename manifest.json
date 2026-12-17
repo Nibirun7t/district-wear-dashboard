@@ -1,0 +1,1 @@
+{"background_color": "#0b0f0a", "description": "Painel de estoque, vendas e caixa da District Wear", "display": "standalone", "icons": [{"purpose": "any", "sizes": "any", "src": "icon.svg", "type": "image/svg+xml"}], "lang": "pt-BR", "name": "District Wear", "scope": ".", "short_name": "District Wear", "start_url": ".", "theme_color": "#0b0f0a"}
