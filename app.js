@@ -5,6 +5,14 @@ const $ = (id) => document.getElementById(id);
 const TABLES = ["products", "customers", "sales", "expenses", "cash_movements", "orders"];
 const PAYMENT_LABELS = { especie: "Espécie", pix: "Pix", credito: "Crédito", fiado: "Fiado" };
 const ORDER_STATUS_LABELS = { pendente: "Pendente", entregue: "Entregue", cancelada: "Cancelada" };
+const BACKUP_BUCKET = "backups";
+const BACKUP_MAX_COPIES = 50;
+const BACKUP_DEBOUNCE_MS = 10000;
+const BACKUP_DAILY_MS = 24 * 60 * 60 * 1000;
+const BACKUP_REASON_LABELS = {
+  alteracao: "após alteração", diario: "diário", manual: "manual",
+  "antes-de-restaurar": "antes de restaurar", restauracao: "após restauração", importacao: "após importação",
+};
 
 const state = {
   supabase: null,
@@ -12,6 +20,8 @@ const state = {
   products: [], customers: [], sales: [], expenses: [], cash_movements: [], orders: [],
   busy: new Set(),
   photo: { blob: null, previewUrl: null, existingUrl: null, existingPath: null, removed: false },
+  backup: { timer: null, running: false, pendingReason: null, suppress: false,
+    copies: [], lastAt: null, status: "Backup automático ativo.", error: "" },
 };
 
 /* ---------- utilidades ---------- */
@@ -71,7 +81,9 @@ function friendlyError(err) {
     return "Sem permissão para esta ação. Confira se você entrou com um usuário autorizado da loja.";
   if (low.includes("foreign key")) return "Este registro está ligado a outro (ex.: peça com vendas) e não pode ser apagado assim.";
   if (low.includes("duplicate key") || low.includes("already exists")) return "Já existe um registro com esses dados.";
-  if (low.includes("bucket not found")) return "O bucket de fotos “product-photos” não foi encontrado no Supabase Storage.";
+  if (low.includes("bucket not found")) return raw.toLowerCase().includes("backup")
+    ? "O bucket privado de backups ainda não foi criado no Supabase Storage (rode a parte nova do schema.sql)."
+    : "O bucket de fotos “product-photos” não foi encontrado no Supabase Storage.";
   if (low.includes("jwt") || low.includes("session")) return "Sua sessão expirou. Saia e entre novamente.";
   return raw ? `Algo deu errado: ${raw}` : "Algo deu errado. Tente novamente.";
 }
@@ -188,6 +200,7 @@ async function enterApp() {
   $("app").hidden = false;
   $("user-email").textContent = state.user ? state.user.email : "";
   await loadData(true);
+  initAutoBackup(); // não bloqueia o uso da loja
 }
 
 async function handleLogin(ev) {
@@ -210,6 +223,9 @@ async function handleLogin(ev) {
 
 async function handleLogout() {
   if (!confirm("Sair do painel neste aparelho?")) return;
+  clearTimeout(state.backup.timer);
+  state.backup.timer = null;
+  state.backup.pendingReason = null;
   await state.supabase.auth.signOut();
   state.user = null;
   TABLES.forEach((t) => { state[t] = []; });
@@ -250,17 +266,20 @@ async function loadData(showSpinner = false) {
 async function dbInsert(table, payload) {
   const { data, error } = await state.supabase.from(table).insert(payload).select().single();
   if (error) throw error;
+  scheduleAutoBackup("alteracao");
   return data;
 }
 async function dbUpdate(table, id, payload) {
   const body = table === "products" ? { ...payload, updated_at: new Date().toISOString() } : payload;
   const { data, error } = await state.supabase.from(table).update(body).eq("id", id).select().single();
   if (error) throw error;
+  scheduleAutoBackup("alteracao");
   return data;
 }
 async function dbDelete(table, id) {
   const { error } = await state.supabase.from(table).delete().eq("id", id);
   if (error) throw error;
+  scheduleAutoBackup("alteracao");
 }
 
 const productById = (id) => state.products.find((p) => p.id === id);
@@ -274,6 +293,7 @@ function showView(name) {
   document.querySelectorAll(".bottom-nav button").forEach((b) =>
     b.classList.toggle("active", b.dataset.view === name));
   window.scrollTo({ top: 0 });
+  if (name === "backup") refreshBackupCopies();
 }
 function renderAll() {
   renderDashboard();
@@ -1223,7 +1243,218 @@ async function deleteRecord(table, id, label) {
   } catch (err) { toast(friendlyError(err), true); }
 }
 
-/* ---------- backup ---------- */
+/* ---------- backup automático (bucket privado "backups") ---------- */
+function backupFileName(reason, date = new Date()) {
+  const stamp = date.toISOString().replace(/[:.]/g, "-");
+  return `backup-${stamp}-${reason}.json`;
+}
+function backupDateOf(file) {
+  if (file && file.created_at) return new Date(file.created_at);
+  const m = String((file && file.name) || "").match(/^backup-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z/);
+  return m ? new Date(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`) : null;
+}
+function backupReasonOf(name) {
+  const m = String(name || "").match(/-(alteracao|diario|manual|antes-de-restaurar|restauracao|importacao)\.json$/);
+  return m ? BACKUP_REASON_LABELS[m[1]] : "automático";
+}
+function fmtBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (!n) return "";
+  return n < 1024 ? `${n} B` : n < 1024 * 1024
+    ? `${(n / 1024).toFixed(1).replace(".", ",")} KB`
+    : `${(n / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+}
+function setBackupStatus(status, error = "") {
+  state.backup.status = status;
+  state.backup.error = error;
+  renderBackupPanel();
+}
+function renderBackupPanel() {
+  const statusEl = $("backup-auto-status");
+  if (!statusEl) return;
+  const b = state.backup;
+  statusEl.textContent = b.error ? `${b.status} ${b.error}` : b.status;
+  $("backup-last").textContent = b.lastAt
+    ? `Última cópia: ${fmtDateTime(b.lastAt.toISOString())} · ${b.copies.length} cópia(s) guardada(s), máximo ${BACKUP_MAX_COPIES}.`
+    : "Nenhuma cópia automática ainda.";
+  const list = $("backup-copies");
+  list.innerHTML = b.copies.length ? b.copies.map((f) => {
+    const d = backupDateOf(f);
+    const size = f.metadata && f.metadata.size;
+    return `<div class="item">
+      <div class="item-main">
+        <strong>${d ? fmtDateTime(d.toISOString()) : esc(f.name)}</strong>
+        <span class="muted small">Backup ${esc(backupReasonOf(f.name))}${size ? ` · ${fmtBytes(size)}` : ""}</span>
+      </div>
+      <div class="item-actions">
+        <button class="btn btn-sm" type="button" data-action="backup-download" data-id="${esc(f.name)}">Baixar</button>
+        <button class="btn btn-sm btn-primary" type="button" data-action="backup-restore" data-id="${esc(f.name)}">Restaurar</button>
+      </div>
+    </div>`;
+  }).join("")
+    : emptyState("⛨", "Nenhuma cópia automática ainda. Ela aparece aqui após a primeira alteração ou pelo botão acima.");
+}
+async function listBackupCopies() {
+  const { data, error } = await state.supabase.storage.from(BACKUP_BUCKET)
+    .list("", { limit: 100, sortBy: { column: "created_at", order: "desc" } });
+  if (error) throw error;
+  const copies = (data || []).filter((f) => f.name && f.name.endsWith(".json"));
+  copies.sort((a, b2) => (backupDateOf(b2) || 0) - (backupDateOf(a) || 0));
+  state.backup.copies = copies;
+  state.backup.lastAt = copies.length ? backupDateOf(copies[0]) : null;
+  return copies;
+}
+async function refreshBackupCopies() {
+  if (!state.supabase || !state.user) return;
+  try {
+    await listBackupCopies();
+    if (!state.backup.running && !state.backup.timer) {
+      setBackupStatus("Backup automático ativo.");
+    } else renderBackupPanel();
+  } catch (err) {
+    setBackupStatus("Backup automático ativo, mas não consegui listar as cópias.",
+      `(${friendlyError(err)})`);
+  }
+}
+async function fetchAllTables() {
+  const results = await Promise.all(TABLES.map((t) => state.supabase.from(t).select("*")));
+  const tables = {};
+  results.forEach((res, i) => {
+    if (res.error) throw res.error;
+    tables[TABLES[i]] = res.data || [];
+  });
+  return tables;
+}
+async function createBackupSnapshot(reason) {
+  const tables = await fetchAllTables();
+  const now = new Date();
+  const snapshot = {
+    app: "district-wear", version: 2, exported_at: now.toISOString(), reason,
+    counts: Object.fromEntries(TABLES.map((t) => [t, tables[t].length])),
+    tables,
+  };
+  const name = backupFileName(reason, now);
+  const blob = new Blob([JSON.stringify(snapshot)], { type: "application/json" });
+  const { error } = await state.supabase.storage.from(BACKUP_BUCKET)
+    .upload(name, blob, { contentType: "application/json", upsert: false });
+  if (error) throw error;
+  // Poda: mantém só as últimas 50 cópias.
+  const copies = await listBackupCopies();
+  if (copies.length > BACKUP_MAX_COPIES) {
+    const old = copies.slice(BACKUP_MAX_COPIES).map((f) => f.name);
+    const { error: removeError } = await state.supabase.storage.from(BACKUP_BUCKET).remove(old);
+    if (removeError) console.warn("Backup: não consegui apagar cópias antigas.", removeError);
+    else await listBackupCopies();
+  }
+  return name;
+}
+async function runAutoBackup(reason) {
+  if (!state.supabase || !state.user) return false;
+  if (state.backup.running) { state.backup.pendingReason = reason; return false; }
+  state.backup.running = true;
+  setBackupStatus("Backup automático ativo. Fazendo cópia de segurança…");
+  try {
+    await createBackupSnapshot(reason);
+    setBackupStatus("Backup automático ativo. Cópia de segurança feita.");
+    return true;
+  } catch (err) {
+    console.warn("Backup automático falhou (a loja continua funcionando).", err);
+    setBackupStatus("Backup automático ativo, mas a última cópia falhou.",
+      `(${friendlyError(err)})`);
+    return false;
+  } finally {
+    state.backup.running = false;
+    if (state.backup.pendingReason) {
+      const next = state.backup.pendingReason;
+      state.backup.pendingReason = null;
+      scheduleAutoBackup(next);
+    }
+  }
+}
+function scheduleAutoBackup(reason = "alteracao") {
+  if (!state.supabase || !state.user || state.backup.suppress) return;
+  clearTimeout(state.backup.timer);
+  setBackupStatus("Backup automático ativo. Alterações recentes serão copiadas em instantes…");
+  state.backup.timer = setTimeout(() => {
+    state.backup.timer = null;
+    runAutoBackup(reason);
+  }, BACKUP_DEBOUNCE_MS);
+}
+async function initAutoBackup() {
+  try {
+    const copies = await listBackupCopies();
+    renderBackupPanel();
+    const last = copies.length ? backupDateOf(copies[0]) : null;
+    if (!last || (Date.now() - last.getTime()) > BACKUP_DAILY_MS) {
+      runAutoBackup("diario");
+    } else {
+      setBackupStatus("Backup automático ativo.");
+    }
+  } catch (err) {
+    console.warn("Backup automático: não consegui verificar as cópias ao abrir.", err);
+    setBackupStatus("Backup automático ativo, mas não consegui verificar as cópias.",
+      `(${friendlyError(err)})`);
+  }
+}
+async function downloadBackupCopy(name) {
+  try {
+    const { data, error } = await state.supabase.storage.from(BACKUP_BUCKET).download(name);
+    if (error) throw error;
+    const url = URL.createObjectURL(data);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast("Cópia de backup baixada!");
+  } catch (err) { toast(friendlyError(err), true); }
+}
+async function restoreBackupCopy(name) {
+  if (!confirm("Restaurar esta cópia?\n\nTodos os dados atuais da loja serão substituídos pelos dados da cópia. Antes, faço um backup do estado atual, para dar para voltar atrás.")) return;
+  setLoading(true);
+  try {
+    const { data, error } = await state.supabase.storage.from(BACKUP_BUCKET).download(name);
+    if (error) throw error;
+    const parsed = JSON.parse(await data.text());
+    const tables = parsed && parsed.tables ? parsed.tables : null;
+    if (!tables || typeof tables !== "object") throw new Error("Essa cópia não tem o formato esperado de backup.");
+    clearTimeout(state.backup.timer);
+    state.backup.timer = null;
+    const saved = await runAutoBackup("antes-de-restaurar");
+    if (!saved) throw new Error("Não consegui guardar o estado atual antes de restaurar, então parei por segurança.");
+    state.backup.suppress = true;
+    try {
+      // Apaga na ordem segura para as chaves estrangeiras (vendas primeiro).
+      for (const table of ["sales", "orders", "expenses", "cash_movements", "products", "customers"]) {
+        const { error: delError } = await state.supabase.from(table).delete().not("id", "is", null);
+        if (delError) throw delError;
+      }
+      for (const table of TABLES) {
+        const rows = (Array.isArray(tables[table]) ? tables[table] : [])
+          .filter((r) => r && typeof r === "object" && r.id);
+        for (let i = 0; i < rows.length; i += 200) {
+          const { error: insError } = await state.supabase.from(table).insert(rows.slice(i, i + 200));
+          if (insError) throw insError;
+        }
+      }
+    } finally {
+      state.backup.suppress = false;
+    }
+    await loadData();
+    await refreshBackupCopies();
+    scheduleAutoBackup("restauracao");
+    toast("Backup restaurado! A loja voltou para o estado da cópia.");
+  } catch (err) {
+    toast(friendlyError(err), true);
+    await loadData();
+  } finally {
+    setLoading(false);
+  }
+}
+
+/* ---------- backup manual (exportar / importar) ---------- */
 async function exportBackup() {
   await withBusy("export", $("btn-export"), async () => {
     await loadData(); // garante dados fresquinhos
@@ -1289,6 +1520,7 @@ async function importBackup(file) {
     status.textContent = `Importação concluída: ${report.join(", ")}.`;
     toast("Backup importado com sucesso!");
     await loadData();
+    scheduleAutoBackup("importacao");
   } catch (err) {
     status.textContent = report.length
       ? `Importação parcial (${report.join(", ")}). Parou em: ${friendlyError(err)}`
@@ -1389,6 +1621,12 @@ function bindEvents() {
   $("order-deposit").addEventListener("moneychange", updateOrderRemaining);
 
   // backup
+  $("btn-backup-now").addEventListener("click", async () => {
+    clearTimeout(state.backup.timer);
+    state.backup.timer = null;
+    const ok = await runAutoBackup("manual");
+    toast(ok ? "Backup feito agora!" : "Não consegui fazer o backup agora. Veja o aviso na aba Backup.", !ok);
+  });
   $("btn-export").addEventListener("click", exportBackup);
   $("import-file").addEventListener("change", async (ev) => {
     const file = ev.target.files && ev.target.files[0];
@@ -1415,6 +1653,8 @@ function bindEvents() {
     else if (action === "delete-customer") deleteRecord("customers", id, "este cliente");
     else if (action === "edit-order") openOrderForm(state.orders.find((o) => o.id === id));
     else if (action === "delete-order") deleteRecord("orders", id, "esta encomenda");
+    else if (action === "backup-download") downloadBackupCopy(id);
+    else if (action === "backup-restore") restoreBackupCopy(id);
     else if (action === "deliver-order") {
       try {
         await dbUpdate("orders", id, { status: "entregue" });

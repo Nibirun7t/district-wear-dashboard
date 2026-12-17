@@ -105,7 +105,7 @@ window.DISTRICT_WEAR_CONFIG = {
 - **Fiado:** venda no fiado fica marcada como não paga. Quando o cliente pagar, marque a venda como paga para ela sair da lista de fiados em aberto.
 - **Despesas e caixa:** lance as contas a pagar (com vencimento e fornecedor) e marque como pagas quando quitar. Entradas e saídas avulsas de dinheiro vão nas movimentações do caixa.
 - **Encomendas:** cadastre o pedido com cliente, descrição, valor, entrada (sinal) e data combinada; depois mude o status para entregue ou cancelada.
-- **Backup:** de tempos em tempos (por exemplo, uma vez por mês, ou depois de um dia de muitas vendas), use a opção de **exportar/backup em JSON** do painel e guarde o arquivo num lugar seguro (seu e-mail, nuvem pessoal, computador). **Não** suba esse arquivo para o GitHub — ele contém os dados da loja.
+- **Backup automático:** toda alteração na loja gera uma cópia de segurança sozinha (poucos segundos depois), guardada num espaço **privado** na nuvem que só quem tem login acessa; ao abrir o painel, se a última cópia tiver mais de 24 horas, ele faz outra. Ficam guardadas as **últimas 50 cópias**. Na aba **Backup** dá para ver a última cópia, baixar qualquer uma e restaurar (antes de restaurar, o painel guarda o estado atual). Além disso, de tempos em tempos, vale **exportar o JSON** e guardar fora da nuvem (seu e-mail, computador). **Não** suba esse arquivo para o GitHub — ele contém os dados da loja.
 
 > Como os dados ficam na nuvem, o que um lança aparece para o outro. Combinem quem lança o quê para não registrar a mesma venda duas vezes.
 
@@ -145,7 +145,7 @@ window.DISTRICT_WEAR_CONFIG = {
 - A chave **anon public** pode ficar no site (passo 4). A chave **service_role** nunca vai para o site, para o GitHub nem para conversa com ninguém.
 - As **fotos das peças são públicas para quem tiver o link direto** delas. Foto de roupa, tudo bem; nunca suba foto de documento, comprovante com dados pessoais ou algo parecido para o cadastro de peça.
 - O repositório do GitHub é público: qualquer pessoa pode ver os arquivos do site. Por isso, nada de senha, backup ou dado da loja dentro dele.
-- **Backup é com você:** o plano grátis não faz backup automático do banco. Exporte o JSON de vez em quando (passo 7) e guarde fora do GitHub. Se algo der muito errado um dia, esse arquivo é a sua cópia dos dados.
+- **Backup automático do painel:** o plano grátis do Supabase não faz backup do banco, por isso o próprio painel guarda cópias automáticas num bucket privado (`backups`, criado pelo `schema.sql`), mantendo as últimas 50. Mesmo assim, exporte o JSON de vez em quando (passo 7) e guarde fora do GitHub: é a sua cópia fora da nuvem, caso a conta do Supabase um dia tenha problema.
 
 ---
 

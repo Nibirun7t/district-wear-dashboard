@@ -16,7 +16,9 @@
 -- acesso total. Quem não está logado ("anon") não acessa
 -- nenhuma tabela. As fotos ficam num bucket público de
 -- leitura (para a imagem aparecer no painel), mas só quem
--- está logado pode enviar, trocar ou apagar foto.
+-- está logado pode enviar, trocar ou apagar foto. Os
+-- backups automáticos ficam num bucket PRIVADO ("backups"),
+-- acessível somente por quem está logado.
 -- ============================================================
 
 -- Extensão usada para gerar os IDs (uuid) automaticamente.
@@ -295,6 +297,46 @@ drop policy if exists "product_photos_delete_authenticated" on storage.objects;
 create policy "product_photos_delete_authenticated" on storage.objects
   for delete to authenticated
   using (bucket_id = 'product-photos');
+
+-- ------------------------------------------------------------
+-- 6) STORAGE — backups automáticos (bucket PRIVADO)
+--    Bucket "backups", public = false: ninguém acessa sem
+--    login, e não existe link público para os arquivos.
+--    Somente usuários autenticados (os sócios) podem listar,
+--    baixar, enviar e apagar cópias. O painel guarda aqui um
+--    JSON completo da loja a cada alteração (com debounce),
+--    uma cópia diária ao abrir, mantendo as últimas 50.
+-- ------------------------------------------------------------
+insert into storage.buckets (id, name, public)
+values ('backups', 'backups', false)
+on conflict (id) do update
+  set name = excluded.name,
+      public = excluded.public;
+
+-- Listar/baixar cópias: só logado.
+drop policy if exists "backups_select_authenticated" on storage.objects;
+create policy "backups_select_authenticated" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'backups');
+
+-- Enviar cópia: só logado.
+drop policy if exists "backups_insert_authenticated" on storage.objects;
+create policy "backups_insert_authenticated" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'backups');
+
+-- Atualizar cópia: só logado.
+drop policy if exists "backups_update_authenticated" on storage.objects;
+create policy "backups_update_authenticated" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'backups')
+  with check (bucket_id = 'backups');
+
+-- Apagar cópias antigas (poda das 50): só logado.
+drop policy if exists "backups_delete_authenticated" on storage.objects;
+create policy "backups_delete_authenticated" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'backups');
 
 -- ============================================================
 -- Fim. Se apareceu "Success" no SQL Editor, deu certo.

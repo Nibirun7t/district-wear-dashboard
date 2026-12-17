@@ -193,6 +193,14 @@
     <section class="view" id="view-backup" hidden>
       <h2>Backup</h2>
       <div class="panel form">
+        <h3>⛨ Backup automático ativo</h3>
+        <p class="muted">Toda alteração na loja gera uma cópia de segurança sozinha, guardada num espaço privado na nuvem (só quem tem login acessa). Também faço uma cópia diária ao abrir o painel. Guardo as últimas 50 cópias.</p>
+        <p id="backup-auto-status" class="small">Backup automático ativo.</p>
+        <p id="backup-last" class="muted small">Nenhuma cópia automática ainda.</p>
+        <button class="btn btn-primary" id="btn-backup-now" type="button">Fazer backup agora</button>
+        <div id="backup-copies" class="list" style="margin-top:.8rem"></div>
+      </div>
+      <div class="panel form">
         <h3>Exportar</h3>
         <p class="muted">Baixa um arquivo JSON com todas as tabelas (peças, clientes, vendas, despesas, caixa e encomendas). Guarde em local seguro.</p>
         <button class="btn btn-primary" id="btn-export" type="button">Baixar backup JSON</button>
