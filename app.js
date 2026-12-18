@@ -538,7 +538,7 @@ function syncChips(elId, inputId) {
 function buildChips() {
   chipGroup("size-chips", ["PP", "P", "M", "G", "GG", "XG", "Único"], "product-size");
   chipGroup("color-chips", ["Preto", "Branco", "Cinza", "Azul", "Vermelho", "Verde", "Bege", "Marrom", "Rosa", "Amarelo"], "product-color");
-  chipGroup("category-chips", ["Camisetas", "Calças", "Bermudas", "Moletons", "Vestidos", "Conjuntos", "Bonés", "Acessórios"], "product-category");
+  chipGroup("category-chips", ["Camisa 30.1", "Camisetas", "Calças", "Bermudas", "Moletons", "Vestidos", "Conjuntos", "Bonés", "Acessórios"], "product-category");
   chipGroup("expense-category-chips", ["Fornecedor", "Frete", "Aluguel", "Marketing", "Embalagem", "Taxas", "Outros"], "expense-category");
   [["product-size", "size-chips"], ["product-color", "color-chips"], ["product-category", "category-chips"]]
     .forEach(([inputId, chipsId]) => $(inputId).addEventListener("input", () => syncChips(chipsId, inputId)));
