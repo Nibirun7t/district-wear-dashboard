@@ -392,7 +392,7 @@ function saleItemHtml(s) {
     <div class="item-main">
       <strong>${esc(name)} <span class="muted">× ${s.qty || 1}</span></strong>
       <span class="muted small">${fmtDateTime(s.sold_at || s.created_at)} · ${esc(s.customer_name || "Cliente avulso")} ·
-      ${esc(PAYMENT_LABELS[s.payment_method] || s.payment_method || "")}${s.installments ? ` em ${s.installments}x` : ""}
+      ${esc(PAYMENT_LABELS[s.payment_method] || s.payment_method || "")}${s.payment_method === "credito" && s.installments ? ` em ${s.installments}x` : ""}
       ${s.paid ? "" : ' · <span class="badge badge-warn">fiado em aberto</span>'}</span>
     </div>
     <strong>${fmtBRL(s.total_cents)}</strong>
@@ -483,7 +483,7 @@ function renderSalesHistory() {
       <div class="item-main">
         <strong>${esc(p ? productLabel(p) : "Peça removida")} <span class="muted">× ${s.qty || 1}</span></strong>
         <span class="muted small">${fmtDateTime(s.sold_at || s.created_at)} · ${esc(s.customer_name || "Cliente avulso")} ·
-        ${esc(PAYMENT_LABELS[s.payment_method] || s.payment_method || "")}${s.installments ? ` ${s.installments}x` : ""}
+        ${esc(PAYMENT_LABELS[s.payment_method] || s.payment_method || "")}${s.payment_method === "credito" && s.installments ? ` ${s.installments}x` : ""}
         ${s.discount_cents ? ` · desconto ${fmtBRL(s.discount_cents)}` : ""}
         ${s.paid ? ' · <span class="badge">pago</span>' : ' · <span class="badge badge-warn">fiado em aberto</span>'}</span>
       </div>
@@ -799,7 +799,7 @@ function calcSale() {
   const payment = $("sale-payment").value;
   const received = getMoney($("sale-received"));
   const change = payment === "especie" ? received - total : 0;
-  const installments = payment === "credito" ? Number($("sale-installments").value) || 1 : null;
+  const installments = payment === "credito" ? Number($("sale-installments").value) || 1 : 1;
   return { product, qty, unitPrice, subtotal, discount, total, payment, received, change, installments };
 }
 
@@ -818,7 +818,7 @@ function updateSaleSummary() {
   $("sale-summary").innerHTML = c.product
     ? `<div class="kv"><span>${esc(productLabel(c.product))} × ${c.qty}</span><strong>${fmtBRL(c.subtotal)}</strong></div>
        ${c.discount ? `<div class="kv"><span>Desconto</span><strong>− ${fmtBRL(c.discount)}</strong></div>` : ""}
-       <div class="kv"><span>Total (${esc(PAYMENT_LABELS[c.payment])}${c.installments ? ` ${c.installments}x de ${fmtBRL(Math.round(c.total / c.installments))}` : ""})</span>
+       <div class="kv"><span>Total (${esc(PAYMENT_LABELS[c.payment])}${c.payment === "credito" && c.installments ? ` ${c.installments}x de ${fmtBRL(Math.round(c.total / c.installments))}` : ""})</span>
        <strong class="positive">${fmtBRL(c.total)}</strong></div>
        <div class="kv"><span class="muted">Estoque após a venda</span><span>${(c.product.stock || 0) - c.qty} un.</span></div>`
     : `<span class="muted">Escolha uma peça para ver o resumo da venda.</span>`;
